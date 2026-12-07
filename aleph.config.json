@@ -16,6 +16,6 @@
   { "method": "PUT", "path": "/api/notes/:id" },
   { "method": "DELETE", "path": "/api/notes/:id" }
 ],
-  "originalApiUrl": null,
+  "originalApiUrl": "https://ychzwrokxxrhpycgzebl.supabase.co/rest/v1/notes",
   "restoreRoute": null
 }
