@@ -1,3 +1,6 @@
+import config from '../aleph.config.json' with { type: 'json' };
+import { createLoginVerifier } from '../src/verify-login.mjs';
+let verifyLogin;
 const headers = { 'Cache-Control': 'no-store' };
 
 export default {
@@ -16,6 +19,15 @@ export default {
         headers,
       });
     }
+
+    const authorization = request.headers.get('authorization');
+    if (!authorization) return Response.json({ error: '로그인이 필요합니다.' }, { status: 401, headers });
+    try {
+      verifyLogin ??= createLoginVerifier({ config, supabaseSecretKey: SUPABASE_SECRET_KEY });
+    } catch {
+      return Response.json({ error: '로그인 서버 구성을 확인해 주세요.' }, { status: 503, headers });
+    }
+    if (!await verifyLogin(authorization)) return Response.json({ error: '유효한 로그인이 필요합니다.' }, { status: 401, headers });
 
     try {
       const url = new URL('/rest/v1/notes', SUPABASE_URL);
