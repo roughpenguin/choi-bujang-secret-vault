@@ -3,12 +3,51 @@ import { createLoginVerifier } from '../src/verify-login.mjs';
 let verifyLogin;
 const headers = { 'Cache-Control': 'no-store' };
 
+async function handleNote(request, noteId, ownerId, projectUrl, secretKey) {
+  const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  if (!uuid.test(noteId)) return Response.json({ error: '올바른 메모 ID가 필요합니다.' }, { status: 400, headers });
+
+  const options = {
+    method: request.method === 'PUT' ? 'PATCH' : request.method,
+    headers: { apikey: secretKey, Prefer: 'return=representation' },
+    signal: AbortSignal.timeout(5000),
+  };
+  if (request.method === 'PUT') {
+    const input = await request.json().catch(() => null);
+    if (typeof input?.title !== 'string' || typeof input?.body !== 'string') {
+      return Response.json({ error: '제목과 본문을 확인해 주세요.' }, { status: 400, headers });
+    }
+    options.headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify({ note: { title: input.title, content: input.body } });
+  }
+
+  try {
+    const url = new URL('/rest/v1/notes', projectUrl);
+    url.searchParams.set('select', 'note_id,note');
+    url.searchParams.set('note_id', 'eq.' + noteId);
+    url.searchParams.set('owner_id', 'eq.' + ownerId);
+    const response = await fetch(url, options);
+    if (!response.ok) throw new Error('DB 요청 실패');
+    const [row] = await response.json();
+    if (!row) return Response.json({ error: '메모를 찾을 수 없습니다.' }, { status: 404, headers });
+    if (request.method === 'DELETE') return new Response(null, { status: 204, headers });
+    return Response.json({ id: row.note_id, title: row.note.title, body: row.note.content }, { headers });
+  } catch {
+    return Response.json({ error: '메모 요청을 처리하지 못했습니다.' }, { status: 502, headers });
+  }
+}
+
 export default {
   async fetch(request) {
-    if (request.method !== 'GET' && request.method !== 'POST') {
-      return Response.json({ error: 'GET과 POST 요청만 지원합니다.' }, {
+    const url = new URL(request.url);
+    const segments = url.pathname.split("/").filter(Boolean);
+    const noteId = segments.length === 3 && segments[0] === "api" && segments[1] === "notes"
+      ? segments[2] : url.searchParams.get("noteId");
+    const methods = noteId === null ? ['GET', 'POST'] : ['GET', 'PUT', 'DELETE'];
+    if (!methods.includes(request.method)) {
+      return Response.json({ error: '지원하지 않는 요청 방식입니다.' }, {
         status: 405,
-        headers: { ...headers, Allow: 'GET, POST' },
+        headers: { ...headers, Allow: methods.join(', ') },
       });
     }
 
@@ -29,6 +68,10 @@ export default {
     }
     const identity = await verifyLogin(authorization);
     if (!identity) return Response.json({ error: '유효한 로그인이 필요합니다.' }, { status: 401, headers });
+
+    if (noteId !== null) {
+      return handleNote(request, noteId, identity.userId, SUPABASE_URL, SUPABASE_SECRET_KEY);
+    }
 
     if (request.method === 'POST') {
       let input;
@@ -73,7 +116,8 @@ export default {
 
     try {
       const url = new URL('/rest/v1/notes', SUPABASE_URL);
-      url.searchParams.set('select', 'note');
+      url.searchParams.set('select', 'note_id,note');
+      url.searchParams.set('owner_id', 'eq.' + identity.userId);
       url.searchParams.set('order', 'id.asc');
       const response = await fetch(url, {
         headers: { apikey: SUPABASE_SECRET_KEY },
@@ -82,7 +126,8 @@ export default {
       if (!response.ok) throw new Error('자료 조회 실패');
 
       const rows = await response.json();
-      const notes = rows.map(({ note }) => ({
+      const notes = rows.map(({ note_id, note }) => ({
+        id: note_id,
         title: note.title,
         content: note.content,
       }));
