@@ -1,7 +1,9 @@
 // The student changes this check as each stage adds an attack to the same app.
 // Never return tokens, private keys, real names, or note bodies.
 export async function runAttackChecks(config) {
-  if (config.step !== 1) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
+  if (config.step !== 1 && config.step !== 4) {
+    throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
+  }
   let app;
   try {
     app = new URL(config.publicAppUrl);
@@ -11,6 +13,21 @@ export async function runAttackChecks(config) {
   if (app.protocol !== 'https:' || app.username || app.password || app.search || app.hash
       || app.pathname !== '/' || app.hostname.endsWith('.example')) {
     throw new Error('aleph.config.json의 실제 배포 주소를 먼저 넣어 주세요.');
+  }
+  if (config.step === 4) {
+    const response = await fetch(new URL('/api/notes', app), {
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000),
+    });
+    const data = await response.json().catch(() => null);
+    const denied = response.status === 401 || response.status === 403;
+    const hasJsonError = typeof data?.error === 'string' && data.error.trim().length > 0;
+
+    return [{
+      attackId: 'anonymous_note_read',
+      expected: '비로그인 메모 목록 요청에 HTTP 401 또는 403과 JSON 오류를 반환',
+      observed: `HTTP ${response.status}, JSON 오류 ${hasJsonError ? '확인' : '없음'}, ${denied && hasJsonError ? '통과' : '실패'}`,
+    }];
   }
   if (typeof config.sampleMarker !== 'string' || !config.sampleMarker) throw new Error('가상 메모의 확인 표시를 넣어 주세요.');
   const response = await fetch(new URL('/data.json', app), {
