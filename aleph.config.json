@@ -1,5 +1,5 @@
 {
-  "step": 1,
+  "step": 4,
   "repoUrl": "https://replace-with-your-github-repo.example",
   "publicAppUrl": "https://choi-bujang-secret-vault-gray-phi.vercel.app",
   "sampleMarker": "SAMPLE_NOTE_1",
@@ -9,7 +9,13 @@
     "jwksUrl": "https://ychzwrokxxrhpycgzebl.supabase.co/auth/v1/.well-known/jwks.json",
     "audience": "authenticated"
   },
-  "allowedRoutes": [],
+  "allowedRoutes": [
+  { "method": "GET", "path": "/api/notes" },
+  { "method": "POST", "path": "/api/notes" },
+  { "method": "GET", "path": "/api/notes/:id" },
+  { "method": "PUT", "path": "/api/notes/:id" },
+  { "method": "DELETE", "path": "/api/notes/:id" }
+],
   "originalApiUrl": null,
   "restoreRoute": null
 }
