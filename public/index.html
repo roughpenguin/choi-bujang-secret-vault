@@ -59,11 +59,7 @@
     </form>
     <ul id="notes" aria-live="polite"></ul>
   </main>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script type="module">
-    const SUPABASE_URL = 'https://ychzwrokxxrhpycgzebl.supabase.co';
-    const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_3SWvK_kcjsjw_vQVX_meFA_lSnBHaxV';
-
     const list = document.querySelector('#notes');
     const noteForm = document.querySelector('#new-note');
     const noteStatus = document.querySelector('#note-status');
@@ -138,19 +134,47 @@
     }
 
     function setUpAuth() {
-      if (!SUPABASE_URL.startsWith('https://') || !SUPABASE_PUBLISHABLE_KEY.startsWith('sb_publishable_')) {
-        authState.textContent = 'Supabase 프로젝트 URL과 Publishable key를 설정해 주세요.';
-        return;
+      let timer;
+      let version = 0;
+      async function authRequest(action, fields = {}) {
+        const headers = { 'Content-Type': 'application/json' };
+        if (action === 'logout' && notesToken) headers.Authorization = 'Bearer ' + notesToken;
+        const response = await fetch('/api/session', {
+          method: 'POST', cache: 'no-store', headers,
+          body: JSON.stringify({ action, ...fields }),
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          const error = new Error(data.error || '로그인 요청 실패');
+          error.status = response.status;
+          throw error;
+        }
+        return data;
       }
 
-      if (!window.supabase) {
-        authState.textContent = '로그인 기능을 불러오지 못했습니다. 페이지를 새로고침해 주세요.';
-        return;
+      async function restoreSession() {
+        const current = version;
+        try {
+          const session = await authRequest('refresh');
+          if (current === version) {
+            showAuthError('');
+            applySession(session);
+          }
+        } catch (error) {
+          if (current !== version) return;
+          if (error.status === 401) applySession(null);
+          else {
+            if (!notesToken) applySession(null);
+            showAuthError(error.message);
+            loginButton.disabled = false;
+            timer = setTimeout(restoreSession, 30000);
+          }
+        }
       }
 
-      const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-
-      client.auth.onAuthStateChange((_event, session) => {
+      function applySession(session) {
+        clearTimeout(timer);
+        if (session) timer = setTimeout(restoreSession, Math.max(1, session.expires_in - 60) * 1000);
         const signedIn = Boolean(session);
         authState.textContent = signedIn ? '로그인되었습니다.' : '로그아웃 상태입니다.';
         loginForm.hidden = signedIn;
@@ -164,26 +188,25 @@
         }
         void loadNotes(notesToken);
         loginButton.disabled = false;
-      });
+      }
 
+      void restoreSession();
       loginForm.addEventListener('submit', async (event) => {
         event.preventDefault();
         showAuthError('');
         loginButton.disabled = true;
 
         try {
-          const { error } = await client.auth.signInWithPassword({
+          version++;
+          clearTimeout(timer);
+          const session = await authRequest('login', {
             email: email.value.trim(),
             password: password.value,
           });
-          if (error) throw error;
+          applySession(session);
           loginForm.reset();
         } catch (error) {
-          const reason = {
-            invalid_credentials: '이메일 또는 비밀번호를 확인해 주세요.',
-            email_not_confirmed: '이메일 인증을 완료해 주세요.',
-          }[error.code] || error.message;
-          showAuthError('로그인 실패. ' + reason);
+          showAuthError('로그인 실패. ' + error.message);
         } finally {
           password.value = '';
           loginButton.disabled = false;
@@ -195,10 +218,13 @@
         logoutButton.disabled = true;
 
         try {
-          const { error } = await client.auth.signOut({ scope: 'local' });
-          if (error) throw error;
+          version++;
+          clearTimeout(timer);
+          await authRequest('logout');
+          applySession(null);
         } catch (error) {
           showAuthError('로그아웃 실패. ' + error.message);
+          void restoreSession();
         } finally {
           logoutButton.disabled = false;
         }
