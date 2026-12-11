@@ -23,13 +23,15 @@ async function handleNote(request, noteId, ownerId, projectUrl, secretKey) {
 
   try {
     const url = new URL('/rest/v1/notes', projectUrl);
-    url.searchParams.set('select', 'note_id,note');
+    url.searchParams.set('select', 'note_id,note,owner_id');
     url.searchParams.set('note_id', 'eq.' + noteId);
     url.searchParams.set('owner_id', 'eq.' + ownerId);
     const response = await fetch(url, options);
     if (!response.ok) throw new Error('DB 요청 실패');
     const [row] = await response.json();
-    if (!row) return Response.json({ error: '메모를 찾을 수 없습니다.' }, { status: 404, headers });
+    if (!row || row.owner_id !== ownerId) {
+      return Response.json({ error: '메모를 찾을 수 없습니다.' }, { status: 404, headers });
+    }
     if (request.method === 'DELETE') return new Response(null, { status: 204, headers });
     return Response.json({ id: row.note_id, title: row.note.title, body: row.note.content }, { headers });
   } catch {

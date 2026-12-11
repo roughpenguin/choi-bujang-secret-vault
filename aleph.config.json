@@ -9,12 +9,9 @@
     "jwksUrl": "https://ychzwrokxxrhpycgzebl.supabase.co/auth/v1/.well-known/jwks.json",
     "audience": "authenticated"
   },
-  "allowedRoutes": [
-  { "method": "GET", "path": "/api/notes" },
-  { "method": "POST", "path": "/api/notes" },
+ "allowedRoutes": [
   { "method": "GET", "path": "/api/notes/:id" },
-  { "method": "PUT", "path": "/api/notes/:id" },
-  { "method": "DELETE", "path": "/api/notes/:id" }
+  { "method": "GET", "path": "/api/notices" }
 ],
   "originalApiUrl": "https://ychzwrokxxrhpycgzebl.supabase.co/rest/v1/notes",
   "restoreRoute": null

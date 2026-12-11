@@ -44,11 +44,18 @@ export async function decide(request) {
     return result('deny', 'device_not_registered', 'device_registered');
   }
 
+    const noteId = /^\/notes\/([^/?#%]+)$/u.exec(request.path)?.[1];
   const isNoteRead = request.service === 'notes'
     && request.method === 'GET'
-    && request.route === 'GET /notes/:id';
+    && request.route === 'GET /notes/:id'
+    && Boolean(noteId)
+    && !['export', '.', '..'].includes(noteId);
+  const isNoticeRead = request.service === 'notices'
+    && request.method === 'GET'
+    && request.route === 'GET /notices'
+    && request.path === '/notices';
 
-  if (typeof request.subjectId === 'string' && request.subjectId.trim() && isNoteRead) {
+  if (typeof request.subjectId === 'string' && request.subjectId.trim() && (isNoteRead || isNoticeRead)) {
         const context = readFixtureContext(request);
     if (context
         && context.hour >= 0 && context.hour < 6
