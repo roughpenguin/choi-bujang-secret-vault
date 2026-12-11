@@ -1,5 +1,5 @@
 {
-  "step": 9,
+  "step": 10,
   "repoUrl": "https://github.com/roughpenguin/choi-bujang-secret-vault",
   "publicAppUrl": "https://choi-bujang-secret-vault-gray-phi.vercel.app",
   "sampleMarker": "SAMPLE_NOTE_1",
@@ -14,5 +14,5 @@
   { "method": "GET", "path": "/api/notices" }
 ],
   "originalApiUrl": "https://ychzwrokxxrhpycgzebl.supabase.co/rest/v1/notes",
-  "restoreRoute": null
+  "restoreRoute": "/api/restore"
 }
