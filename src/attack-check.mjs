@@ -10,6 +10,7 @@ export async function runAttackChecks(config) {
     const stage12 = config.step === 12;
     const path = stage12 ? '/api/operations' : '/api/notes';
     const response = await fetch(new URL(path, app), {
+      ...(stage12 ? { alephEvidence: { caseId: 'operations_requires_login', requestKey: 'probe' } } : {}),
       method: 'GET', redirect: 'error', signal: AbortSignal.timeout(10000),
     });
     const body = response.status === 401 ? await response.json().catch(() => null) : null;
@@ -20,7 +21,7 @@ export async function runAttackChecks(config) {
       {
         attackId: stage12 ? 'operations_requires_login' : 'anonymous_note_read',
         expected: '비로그인 조회는 HTTP 401과 JSON 오류를 반환',
-        observed: 'HTTP ' + response.status + (denied ? ' · JSON 거부 확인' : ' · 기대 응답 불일치'),
+        observed: stage12 ? 'HTTP ' + response.status : 'HTTP ' + response.status + (denied ? ' · JSON 거부 확인' : ' · 기대 응답 불일치'),
       },
       { attackId: 'device_check_requires_login', expected: '비로그인 기기 확인 요청 거부', observed: 'not_run' },
       { attackId: 'device_proof_required', expected: '기기 확인값 없는 로그인 요청 거부', observed: 'not_run' },
