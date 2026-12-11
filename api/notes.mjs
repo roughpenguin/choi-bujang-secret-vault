@@ -1,3 +1,4 @@
+import { requireDevice } from '../src/device-access.mjs';
 import config from '../aleph.config.json' with { type: 'json' };
 import { createLoginVerifier } from '../src/verify-login.mjs';
 let verifyLogin;
@@ -71,6 +72,8 @@ export default {
     const identity = await verifyLogin(authorization);
     if (!identity) return Response.json({ error: '유효한 로그인이 필요합니다.' }, { status: 401, headers });
 
+    const deviceError = await requireDevice(request, identity);
+    if (deviceError) return deviceError;
     if (noteId !== null) {
       return handleNote(request, noteId, identity.userId, SUPABASE_URL, SUPABASE_SECRET_KEY);
     }

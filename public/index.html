@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BYTE BACK | 점령된 자료실</title>
+  <title>BYTE BACK 자료실</title>
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; }
     body { margin: 0; min-height: 100vh; background: #101a28; color: #ecf4ff; }
@@ -25,11 +25,18 @@
     strong { display: block; font-size: 18px; margin-bottom: 5px; }
     li span { color: #bfd0e5; }
   </style>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/vault-192.png">
+  <meta name="theme-color" content="#101a28">
 </head>
 <body>
   <main>
-    <div class="eyebrow">BYTE BACK · 3단계 로그인</div>
-    <h1>점령된 자료실</h1>
+    <div class="eyebrow">BYTE BACK</div>
+    <h1>BYTE BACK 자료실</h1>
+    <p id="device-status" role="status">기기 승인 상태 · 미확인</p>
+    <button id="request-device" type="button" hidden>이 기기 승인 요청</button>
+    <button id="open-device" type="button" hidden>승인된 기기로 열기</button>
+    <p id="offline-status" role="status" hidden>오프라인입니다. 자료를 열려면 인터넷에 다시 연결하세요.</p>
     <p>아래 기록은 실습을 위해 만든 가상 자료입니다.</p>
     <section class="auth-panel" aria-labelledby="auth-heading">
       <h2 id="auth-heading">계정</h2>
@@ -87,7 +94,7 @@
       const request = new AbortController();
       pendingNotes = request;
       try {
-        const response = await fetch('/api/notes', { cache: 'no-store', headers: { Authorization: 'Bearer ' + token }, signal: request.signal });
+        const response = await deviceAccess.send('/api/notes', { cache: 'no-store', headers: { Authorization: 'Bearer ' + token }, signal: request.signal });
         if (!response.ok) throw new Error('공개 자료를 읽을 수 없습니다.');
         const data = await response.json();
         if (!Array.isArray(data.notes)) throw new Error('자료 형식이 맞지 않습니다.');
@@ -133,12 +140,74 @@
       authError.hidden = !message;
     }
 
+    const deviceButton = document.querySelector('#request-device');
+    const deviceStatus = document.querySelector('#device-status');
+    let loginToken;
+    let registration;
+    let submitted = false;
+
+    async function deviceRequest(body, signal) {
+      const response = await fetch('/api/device', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + loginToken,
+        },
+        body: JSON.stringify(body),
+        signal,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || '기기 등록 서버에 연결할 수 없습니다.');
+      return data;
+    }
+
+    deviceButton.addEventListener('click', async () => {
+      if (!loginToken || registration || submitted) return;
+      const task = new AbortController();
+      registration = task;
+      deviceButton.disabled = true;
+      try {
+        if (!window.PublicKeyCredential?.parseCreationOptionsFromJSON ||
+            !window.PublicKeyCredential.prototype.toJSON) {
+          throw new Error('최신 Edge 또는 Chrome에서 자료실을 열어 주세요.');
+        }
+        deviceStatus.textContent = '기기 등록 요청을 준비하고 있습니다.';
+        const { options, requestId } = await deviceRequest(
+          { action: 'register-options' }, task.signal
+        );
+        const credential = await navigator.credentials.create({
+          publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options),
+          signal: task.signal,
+        });
+        if (!credential) throw new Error('기기 인증을 완료하지 못했습니다.');
+        const result = await deviceRequest({
+          action: 'register-finish', requestId, credential: credential.toJSON(),
+        }, task.signal);
+        if (result.status !== 'pending') throw new Error('서버 접수 상태를 확인하지 못했습니다.');
+        if (task.signal.aborted) return;
+        submitted = true;
+        deviceStatus.textContent = '기기 승인 상태 · 요청 접수, 관리자 승인 대기';
+      } catch (error) {
+        if (!task.signal.aborted) {
+          deviceStatus.textContent = error.name === 'NotAllowedError'
+            ? '기기 인증이 취소되었거나 시간이 지났습니다. 다시 요청해 주세요.'
+            : error.message;
+        }
+      } finally {
+        if (registration === task) {
+          registration = undefined;
+          deviceButton.disabled = submitted;
+        }
+      }
+    });
+
     function setUpAuth() {
       let timer;
       let version = 0;
       async function authRequest(action, fields = {}) {
         const headers = { 'Content-Type': 'application/json' };
-        if (action === 'logout' && notesToken) headers.Authorization = 'Bearer ' + notesToken;
+        if (action === 'logout' && loginToken) headers.Authorization = 'Bearer ' + loginToken;
         const response = await fetch('/api/session', {
           method: 'POST', cache: 'no-store', headers,
           body: JSON.stringify({ action, ...fields }),
@@ -164,7 +233,7 @@
           if (current !== version) return;
           if (error.status === 401) applySession(null);
           else {
-            if (!notesToken) applySession(null);
+            if (!loginToken) applySession(null);
             showAuthError(error.message);
             loginButton.disabled = false;
             timer = setTimeout(restoreSession, 30000);
@@ -179,8 +248,8 @@
         authState.textContent = signedIn ? '로그인되었습니다.' : '로그아웃 상태입니다.';
         loginForm.hidden = signedIn;
         logoutButton.hidden = !signedIn;
-        notesToken = session?.access_token;
-        noteForm.hidden = !signedIn;
+        deviceAccess.setSession(session?.access_token);
+        noteForm.hidden = !notesToken;
         if (!signedIn) {
           savingNote?.abort();
           resetNoteForm();
@@ -251,7 +320,7 @@
       savingNote = request;
       saveNote.disabled = true;
       try {
-        const response = await fetch('/api/notes/' + encodeURIComponent(id), {
+        const response = await deviceAccess.send('/api/notes/' + encodeURIComponent(id), {
           method: 'DELETE',
           headers: { Authorization: 'Bearer ' + notesToken },
           signal: request.signal,
@@ -277,7 +346,7 @@
       noteStatus.textContent = '저장 중입니다.';
       try {
         const url = editingNoteId ? '/api/notes/' + encodeURIComponent(editingNoteId) : '/api/notes';
-        const response = await fetch(url, {
+        const response = await deviceAccess.send(url, {
           method: editingNoteId ? 'PUT' : 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + notesToken },
           body: JSON.stringify({
@@ -299,6 +368,119 @@
       }
     });
 
+    const offlineStatus = document.querySelector('#offline-status');
+    function updateConnection() {
+      offlineStatus.hidden = navigator.onLine;
+    }
+    updateConnection();
+    window.addEventListener('online', updateConnection);
+    window.addEventListener('offline', updateConnection);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {
+        console.warn('오프라인 안내를 등록하지 못했습니다.');
+      });
+    }
+    const deviceAccess = (function createDeviceAccess() {
+  const open = document.querySelector('#open-device');
+  let proof, expiry, timer;
+
+  function lock(message) {
+    clearTimeout(timer);
+    proof = undefined;
+    notesToken = undefined;
+    pendingNotes?.abort();
+    savingNote?.abort();
+    list.replaceChildren();
+    resetNoteForm();
+    noteStatus.textContent = '';
+    noteForm.hidden = true;
+    open.disabled = false;
+    deviceButton.disabled = submitted || Boolean(registration);
+    deviceStatus.textContent = message;
+  }
+
+  function expire() {
+    if (proof && Date.now() >= expiry) {
+      lock('확인 시간이 끝났습니다. 다시 열어 주세요.');
+    }
+  }
+  window.addEventListener('pageshow', expire);
+  document.addEventListener('visibilitychange', expire);
+
+  open.addEventListener('click', async () => {
+    if (!loginToken || registration || proof) return;
+    const task = new AbortController();
+    registration = task;
+    open.disabled = deviceButton.disabled = true;
+    try {
+      if (!window.PublicKeyCredential?.parseRequestOptionsFromJSON ||
+          !window.PublicKeyCredential.prototype.toJSON) {
+        throw Error('최신 Edge 또는 Chrome에서 열어 주세요.');
+      }
+      deviceStatus.textContent = '승인된 기기를 확인하고 있습니다.';
+      const {options, requestId} = await deviceRequest({action: 'check-options'}, task.signal);
+      const key = await navigator.credentials.get({
+        publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options),
+        signal: task.signal,
+      });
+      if (!key) throw Error('기기 인증을 완료하지 못했습니다.');
+      const result = await deviceRequest({
+        action: 'check-finish', requestId, credential: key.toJSON(),
+      }, task.signal);
+      if (registration !== task || task.signal.aborted) return;
+
+      expiry = Date.parse(result.expiresAt);
+      if (result.status !== 'approved' || typeof result.proof !== 'string' ||
+          !/^[\w-]{43}$/.test(result.proof) || !Number.isFinite(expiry) || expiry <= Date.now()) {
+        throw Error('승인 결과를 확인하지 못했습니다.');
+      }
+      proof = result.proof;
+      notesToken = loginToken;
+      timer = setTimeout(expire, expiry - Date.now() + 1);
+      deviceStatus.textContent = '기기 승인 상태 · 서버 확인 완료';
+      noteForm.hidden = false;
+      await loadNotes(notesToken);
+    } catch (error) {
+      if (!task.signal.aborted) {
+        lock(error.name === 'NotAllowedError'
+          ? '기기 인증이 취소되었거나 시간이 지났습니다.' : error.message);
+      }
+    } finally {
+      if (registration === task) {
+        registration = undefined;
+        open.disabled = Boolean(proof);
+        deviceButton.disabled = submitted || Boolean(proof);
+      }
+    }
+  });
+
+  return {
+    setSession(token) {
+      if (!token || token !== loginToken) {
+        registration?.abort();
+        registration = undefined;
+        if (!token || !loginToken) submitted = false;
+        lock(token ? '기기 승인 상태 · 기기 확인 필요' : '기기 승인 상태 · 로그인 후 확인');
+      }
+      loginToken = token;
+      open.hidden = deviceButton.hidden = !token;
+    },
+    async send(url, options) {
+      expire();
+      if (!proof || !notesToken) throw Error('기기 확인이 필요합니다.');
+      const sent = proof;
+      const headers = new Headers(options.headers);
+      headers.set('X-Device-Proof', sent);
+      const response = await fetch(url, {...options, headers, cache: 'no-store'});
+      expire();
+      if (sent !== proof) throw Error('기기를 다시 확인해 주세요.');
+      if (response.status === 401 || response.status === 403) {
+        lock('접근이 거부되었습니다. 기기를 다시 확인해 주세요.');
+      }
+      return response;
+    },
+  };
+})();
     setUpAuth();
   </script>
 </body>

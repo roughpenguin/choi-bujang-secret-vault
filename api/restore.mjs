@@ -1,3 +1,4 @@
+import { requireDevice } from '../src/device-access.mjs';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import config from '../aleph.config.json' with { type: 'json' };
@@ -28,6 +29,8 @@ export default {
       identity = await verifyLogin(authorization);
       if (!identity) return error(401, '유효한 로그인이 필요합니다.');
 
+    const deviceError = await requireDevice(request, identity);
+    if (deviceError) return deviceError;
       snapshot = JSON.parse(STAGE10_NOTE_SNAPSHOT);
       if (snapshot.noteId !== targetId || typeof snapshot.noteJson !== 'string' ||
           createHash('sha256').update(snapshot.noteJson, 'utf8').digest('hex') !== snapshot.sha256) {

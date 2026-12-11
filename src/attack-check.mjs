@@ -1,6 +1,34 @@
 // The student changes this check as each stage adds an attack to the same app.
 // Never return tokens, private keys, real names, or note bodies.
 export async function runAttackChecks(config) {
+  if (config.step === 11) {
+    const { default: deviceApi } = await import('../api/device.mjs');
+    const { requireDevice } = await import('./device-access.mjs');
+    const origin = new URL(config.publicAppUrl).origin;
+
+    const anonymous = await deviceApi.fetch(new Request(origin + '/api/device', {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'check-options' }),
+    }));
+
+    const missingProof = await requireDevice(
+      new Request(origin + '/api/notes', {
+        headers: { Authorization: 'Bearer local-test' },
+      }),
+      { kind: 'student', userId: 'local-test' },
+    );
+
+    if (anonymous.status !== 401 || missingProof?.status !== 403) {
+      throw new Error(`11단계 로컬 점검 실패: 비로그인 ${anonymous.status}, 기기 확인값 없음 ${missingProof?.status}`);
+    }
+    return [
+      { attackId: 'device_check_requires_login', expected: '비로그인 기기 확인 요청 거부',
+        observed: `로컬 API 응답 HTTP ${anonymous.status}` },
+      { attackId: 'device_proof_required', expected: '기기 확인값이 없는 자료 요청 거부',
+        observed: `로컬 서버 검사 응답 HTTP ${missingProof.status}` },
+    ];
+  }
   if (![1, 4, 5, 6, 7, 8, 9].includes(config.step)) {
     throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
   }
