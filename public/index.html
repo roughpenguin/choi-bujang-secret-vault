@@ -56,6 +56,19 @@
       <p id="auth-error" role="alert" hidden></p>
     </section>
     <div class="notice">로그인한 뒤 가상 메모를 열 수 있습니다.</div>
+    <section id="ops" class="auth-panel" hidden>
+      <h2>탈환 작전실</h2>
+      <button id="ops-load" type="button">최근 기록 조회</button>
+      <p id="ops-summary" role="status"></p>
+      <ol id="ops-log"></ol>
+      <h3>단계별 요청 재시험</h3>
+      <button type="button" id="checks-run">조회 4건 재시험</button>
+      <button type="button" id="checks-read">저장된 결과 보기</button>
+      <p role="status" id="checks-status"></p>
+      <div style="overflow-x:auto"><table><thead><tr>
+        <th>요청</th><th>기대 결과</th><th>실제 HTTP</th><th>판정</th><th>요청 ID</th><th>서버 기록 시각</th>
+      </tr></thead><tbody id="checks-body"></tbody></table></div>
+    </section>
     <form id="new-note" class="auth-panel" method="post" hidden>
       <h2 id="note-form-heading">메모 추가</h2>
       <p><label>제목 <input id="note-title" required></label></p>
@@ -67,6 +80,7 @@
     <ul id="notes" aria-live="polite"></ul>
   </main>
   <script type="module">
+    import { setupChecks } from "/ops-checks.mjs";
     const list = document.querySelector('#notes');
     const noteForm = document.querySelector('#new-note');
     const noteStatus = document.querySelector('#note-status');
@@ -380,11 +394,61 @@
         console.warn('오프라인 안내를 등록하지 못했습니다.');
       });
     }
+
+    const ops = document.querySelector('#ops');
+    const summary = document.querySelector('#ops-summary');
+    const log = document.querySelector('#ops-log');
+    let opsVersion = 0;
+
+    function clearOps() {
+      resetChecks();
+      opsVersion++;
+      ops.hidden = true;
+      summary.textContent = '';
+      log.replaceChildren();
+    }
+
+    document.querySelector('#ops-load').addEventListener('click', async () => {
+      const current = ++opsVersion;
+      log.replaceChildren();
+      summary.textContent = '서버 기록 조회 중…';
+      try {
+        const res = await deviceAccess.send('/api/operations', {
+          headers: {Authorization:'Bearer ' + notesToken},
+        });
+        if (!res.ok) throw Error('서버 조회 실패 · HTTP ' + res.status);
+        const data = await res.json();
+        if (current !== opsVersion || ops.hidden) return;
+
+        const rows = data.rows;
+        const count = kind => rows.filter(r => r.event_kind === kind).length;
+        const restore = rows.find(r => r.event_kind === 'restore_completed');
+        summary.textContent = [
+          '판정 규칙 ' + data.rules.length + '개 · ' + data.rules.join(', '),
+          '최근 서버 기록 ' + rows.length + '행 (최대 50행)',
+          '탐지 기록 ' + count('detection') + '건',
+          '회수 제안 기록 ' + count('revocation_proposed') + '건',
+          '회수 완료 기록 ' + count('revocation_completed') + '건',
+          '이 범위의 최근 복구 사본 · ' + (restore?.restore_version || '확인된 기록 없음'),
+        ].join(' | ');
+
+        for (const r of rows) {
+          const li = document.createElement('li');
+          li.textContent = [r.recorded_at, r.event_kind, r.operation,
+            r.http_status == null ? '' : 'HTTP ' + r.http_status, r.request_id].filter(Boolean).join(' · ');
+          log.append(li);
+        }
+      } catch (e) {
+        if (current === opsVersion) summary.textContent = e.message;
+      }
+    });
+
     const deviceAccess = (function createDeviceAccess() {
   const open = document.querySelector('#open-device');
   let proof, expiry, timer;
 
   function lock(message) {
+    clearOps();
     clearTimeout(timer);
     proof = undefined;
     notesToken = undefined;
@@ -438,6 +502,7 @@
       notesToken = loginToken;
       timer = setTimeout(expire, expiry - Date.now() + 1);
       deviceStatus.textContent = '기기 승인 상태 · 서버 확인 완료';
+      ops.hidden = false;
       noteForm.hidden = false;
       await loadNotes(notesToken);
     } catch (error) {
@@ -481,6 +546,9 @@
     },
   };
 })();
+    const resetChecks = setupChecks({
+      panel: ops, token: () => notesToken, send: (url, options) => deviceAccess.send(url, options),
+    });
     setUpAuth();
   </script>
 </body>

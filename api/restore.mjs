@@ -1,3 +1,4 @@
+import { withJournal } from '../src/stage12.mjs';
 import { requireDevice } from '../src/device-access.mjs';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -12,7 +13,7 @@ function error(status, message) {
   return Response.json({ error: message }, { status, headers });
 }
 
-export default {
+const handler = {
   async fetch(request) {
     if (request.method !== 'POST') {
       return new Response(null, { status: 405, headers: { ...headers, Allow: 'POST' } });
@@ -84,3 +85,4 @@ export default {
     }
   },
 };
+export default withJournal('restore', handler);

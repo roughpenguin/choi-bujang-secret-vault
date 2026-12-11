@@ -1,3 +1,4 @@
+import { withJournal } from '../src/stage12.mjs';
 import { requireDevice } from '../src/device-access.mjs';
 import config from '../aleph.config.json' with { type: 'json' };
 import { createLoginVerifier } from '../src/verify-login.mjs';
@@ -40,7 +41,7 @@ async function handleNote(request, noteId, ownerId, projectUrl, secretKey) {
   }
 }
 
-export default {
+const handler = {
   async fetch(request) {
     const url = new URL(request.url);
     const segments = url.pathname.split("/").filter(Boolean);
@@ -145,3 +146,4 @@ export default {
     }
   },
 };
+export default withJournal('notes', handler);
