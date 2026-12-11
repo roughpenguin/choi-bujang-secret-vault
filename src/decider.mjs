@@ -59,7 +59,14 @@ export async function decide(request) {
           && event.ageSeconds >= 0 && event.ageSeconds <= 60
           && Number.isInteger(event.count) && event.count >= 20
         )) {
-      return result('step_up', 'step_up_required', 'step_up_required');
+            const stepUp = request.stepUp;
+      const verified = stepUp?.verified === true
+        && Number.isInteger(stepUp.authAgeSeconds)
+        && stepUp.authAgeSeconds >= 0 && stepUp.authAgeSeconds <= 900;
+
+      if (!verified) {
+        return result('step_up', 'step_up_required', 'step_up_required');
+      }
     }
     return result('allow', 'approved', 'device_registered');
   }
