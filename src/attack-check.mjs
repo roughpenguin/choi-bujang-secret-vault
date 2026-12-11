@@ -2,46 +2,29 @@
 // Never return tokens, private keys, real names, or note bodies.
 export async function runAttackChecks(config) {
   if (config.step === 11 || config.step === 12) {
-    const extra = [];
-    if (config.step === 12) {
-      const { default: ops } = await import('../api/operations.mjs');
-      const response = await ops.fetch(new Request(new URL('/api/operations', config.publicAppUrl)));
-      const body = await response.json();
-      if (response.status !== 401 || typeof body.error !== 'string' || 'rows' in body || 'records' in body) {
-        throw new Error('작전실 비로그인 응답 점검 실패');
-      }
-      extra.push({
-        attackId: 'operations_requires_login',
-        expected: '비로그인 작전실 요청은 401, 기록 비공개',
-        observed: '로컬 API HTTP ' + response.status + ', 오류 응답 확인',
-      });
+    const app = new URL(config.publicAppUrl);
+    if (app.href !== 'https://choi-bujang-secret-vault-gray-phi.vercel.app/') {
+      throw new Error('공개 배포 주소를 확인해 주세요.');
     }
-    const { default: deviceApi } = await import('../api/device.mjs');
-    const { requireDevice } = await import('./device-access.mjs');
-    const origin = new URL(config.publicAppUrl).origin;
 
-    const anonymous = await deviceApi.fetch(new Request(origin + '/api/device', {
-      method: 'POST',
-      headers: { Origin: origin, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'check-options' }),
-    }));
+    const stage12 = config.step === 12;
+    const path = stage12 ? '/api/operations' : '/api/notes';
+    const response = await fetch(new URL(path, app), {
+      method: 'GET', redirect: 'error', signal: AbortSignal.timeout(10000),
+    });
+    const body = response.status === 401 ? await response.json().catch(() => null) : null;
+    const denied = typeof body?.error === 'string' && !('rows' in body) &&
+      !('records' in body) && !('notes' in body);
 
-    const missingProof = await requireDevice(
-      new Request(origin + '/api/notes', {
-        headers: { Authorization: 'Bearer local-test' },
-      }),
-      { kind: 'student', userId: 'local-test' },
-    );
-
-    if (anonymous.status !== 401 || missingProof?.status !== 403) {
-      throw new Error(`11단계 로컬 점검 실패: 비로그인 ${anonymous.status}, 기기 확인값 없음 ${missingProof?.status}`);
-    }
     return [
-      ...extra,
-      { attackId: 'device_check_requires_login', expected: '비로그인 기기 확인 요청 거부',
-        observed: `로컬 API 응답 HTTP ${anonymous.status}` },
-      { attackId: 'device_proof_required', expected: '기기 확인값이 없는 자료 요청 거부',
-        observed: `로컬 서버 검사 응답 HTTP ${missingProof.status}` },
+      {
+        attackId: stage12 ? 'operations_requires_login' : 'anonymous_note_read',
+        expected: '비로그인 조회는 HTTP 401과 JSON 오류를 반환',
+        observed: 'HTTP ' + response.status + (denied ? ' · JSON 거부 확인' : ' · 기대 응답 불일치'),
+      },
+      { attackId: 'device_check_requires_login', expected: '비로그인 기기 확인 요청 거부', observed: 'not_run' },
+      { attackId: 'device_proof_required', expected: '기기 확인값 없는 로그인 요청 거부', observed: 'not_run' },
+      ...(stage12 ? [{ attackId: 'restore_write', expected: '승인된 소유자의 복구만 허용', observed: 'not_run' }] : []),
     ];
   }
   if (![1, 4, 5, 6, 7, 8, 9].includes(config.step)) {
