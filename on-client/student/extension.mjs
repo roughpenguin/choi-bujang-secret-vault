@@ -125,7 +125,7 @@ export function createStudentView() {
           : '';
 
         line('요청 실패: ' + (message || '오류 내용을 확인할 수 없습니다.'));
-        line('접근 거부 판정이 아닙니다.');
+        line('접근 허용 여부를 확인할 수 없습니다. 요청 실패는 접근 허용 판정도, 접근 거부 판정도 아닙니다.');
 
       } else if (status === 'ok') {
         switch (data?.decision) {
