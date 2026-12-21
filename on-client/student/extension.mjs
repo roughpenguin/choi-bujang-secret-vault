@@ -96,7 +96,66 @@ export function createStudentView() {
 
       return root;
     },
-    renderDecision() { return '학생 구현 대기: 서버의 판정과 이유를 연결하세요.'; },
+    renderDecision({ status, mode, data, error, appId }) {
+      const root = document.createElement('div');
+
+      function line(text) {
+        const p = document.createElement('p');
+        p.textContent = text;
+        root.appendChild(p);
+      }
+
+      if (status === 'idle') {
+        line('업무 앱을 선택하고 접속을 요청하세요.');
+        return root;
+      }
+
+      const id = status === 'ok'
+        ? (data?.appId ?? appId)
+        : appId;
+
+      if (id) line('업무 앱 ID: ' + id);
+
+      if (status === 'loading') {
+        line('판정 확인 중');
+
+      } else if (status === 'error') {
+        const message = typeof error?.message === 'string'
+          ? error.message.trim()
+          : '';
+
+        line('요청 실패: ' + (message || '오류 내용을 확인할 수 없습니다.'));
+        line('접근 거부 판정이 아닙니다.');
+
+      } else if (status === 'ok') {
+        switch (data?.decision) {
+          case 'allow':
+            line('접근 허용(allow)');
+            line('정책상 접근이 허용되었습니다. 실제 앱 접속 성공을 보장하지 않습니다.');
+            break;
+
+          case 'deny':
+            line('접근 거부(deny)');
+            break;
+
+          case 'challenge':
+            line('추가 확인 필요(challenge)');
+            line('추가 인증 또는 확인이 필요합니다. 케셰브는 이 절차를 대신 수행하지 않습니다.');
+            break;
+
+          default:
+            line('판정 확인 불가(unknown)');
+        }
+
+        line('판정 이유: ' + (data?.reason || '확인 불가'));
+        line('판정 시각: ' + (data?.checkedAt || '확인 불가'));
+
+      } else {
+        line('판정 확인 불가(unknown)');
+      }
+
+      return root;
+    },
     renderEvents() { return '학생 구현 대기: 본인 접속·XDR 기록을 연결하세요.'; },
     renderStatus() { return '학생 구현 대기: 기기·세션·알림과 연결 점검 상태를 구분하세요.'; },
     renderVulnerabilities() { return '학생 구현 대기: 정확한 설치 버전·OSV 출처·조회 시각·부분 결과·조회 실패를 구분하세요.'; },
