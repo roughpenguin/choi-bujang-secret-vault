@@ -535,6 +535,113 @@ export function createStudentView() {
       }
       return root;
     },
-    renderAction() { return '학생 구현 대기: 현재 사건·조치·실제 대상·사람 확인·ACK와 원천 효과·unknown을 구분하세요.'; },
+    renderAction({ status, event, actionId, target, receipt, observation, message, confirmationExpiresAt, error }) {
+      const root = document.createElement('div');
+      function line(text) {
+        const p = document.createElement('p');
+        p.textContent = text;
+        root.appendChild(p);
+      }
+      function present(value) {
+        return (typeof value === 'string' && value.trim() !== '') || Number.isFinite(value);
+      }
+      function field(label, value) {
+        if (present(value)) line(label + ': ' + value);
+      }
+      function safe(value) {
+        if (typeof value !== 'string') return '';
+        const s = value.trim();
+        if (s.length > 300 || /[\u0000-\u001f{}]|https?:\/\/|\bbearer\s|(?:password|passwd|secret|token|authorization|ticket|api[_ -]?key|비밀번호|토큰|확인 번호|인증키|API 키)["']?\s*[:=]|\bsk-[\w-]{8,}|\beyJ[\w-]+\.[\w-]+\.|stack trace|raw[_ ]?error|[A-Za-z0-9_+\/-]{40,}/i.test(s)) return '';
+        return s;
+      }
+      function unknown() {
+        line('결과 불명(unknown)');
+        line('조치 효과가 적용되었는지 확인할 수 없습니다. 성공 또는 효과 없음으로 판단하지 마세요.');
+        line('같은 조치를 다시 요청하지 말고 제공 화면에서 ‘연동 시스템 결과만 재조회’를 누르세요.');
+      }
+      // 사건 및 요청 표식은 현재 입력의 식별자이며 성공 여부를 뜻하지 않는다.
+      if (present(event?.id)) {
+        root.setAttribute('data-student-action-event', String(event.id));
+        field('사건 ID', event.id);
+      }
+      for (const item of event?.evidence ?? []) field('근거 ID', item?.id);
+      field('조치 actionId', actionId);
+      field('실제 대상 target.id', target?.id);
+      field('대상 세대 target.generation', target?.generation);
+
+      const differentEvent = present(receipt?.eventId) && present(event?.id) && receipt.eventId !== event.id;
+      const differentAction = present(receipt?.actionId) && present(actionId) && receipt.actionId !== actionId;
+      if (differentEvent || differentAction) {
+        line('접수 정보가 현재 사건 또는 조치와 일치하지 않습니다.');
+        unknown();
+        return root;
+      }
+      if (present(receipt?.requestId)) {
+        root.setAttribute('data-student-action-request', String(receipt.requestId));
+        field('요청 ID requestId', receipt.requestId);
+      }
+      field('접수 ID receiptId', receipt?.receiptId);
+      field('접수 버전 version', receipt?.version);
+      if (receipt?.replayed === true) line('기존 요청의 응답입니다. 같은 조치를 중복 요청하지 마세요.');
+
+      switch (status) {
+        case 'idle':
+          line('아직 미실행(idle). AI 제안만으로 조치가 실행되지 않습니다.');
+          if (Array.isArray(event?.supportedActions) && event.supportedActions.length === 0) {
+            line('연동 시스템이 지원하는 조치가 없어 ‘조치 준비’ 버튼이 표시되지 않는 것이 정상입니다.');
+          }
+          break;
+        case 'loading':
+          line('조치 준비 또는 결과 조회 중(loading)');
+          break;
+        case 'prepared':
+          line('준비됨 · 미실행(prepared)');
+          field('확인 기한', confirmationExpiresAt);
+          line('실제 대상과 조치를 사람이 직접 확인해야 합니다. 집행하려면 제공 화면의 ‘대상과 조치를 확인했으며 집행합니다’ 버튼을 사용하세요.');
+          break;
+        case 'executing':
+          line('서버에 전달 중(executing). 결과는 아직 확인되지 않았습니다.');
+          line('같은 요청을 다시 보내지 마세요.');
+          break;
+        case 'pending':
+          line('서버 접수·처리 중(pending)');
+          line('접수 응답(ACK)은 서버가 요청을 받았다는 뜻입니다. 조치 효과는 아직 확인되지 않았습니다.');
+          line('같은 요청을 다시 보내지 말고 제공 화면의 ‘연동 시스템 결과만 재조회’를 사용하세요.');
+          break;
+        case 'succeeded':
+          if (observation?.effectApplied === true) {
+            line('효과 확인(succeeded)');
+            field('관측 시각', observation.observedAt);
+            line('effectApplied: true');
+          } else {
+            unknown();
+          }
+          break;
+        case 'denied':
+          line('연동 시스템에서 조치 요청을 거절했습니다. 거절(denied)');
+          field('거절 사유', safe(message) || safe(error?.message));
+          break;
+        case 'failed':
+          line('조치 처리 실패(failed)');
+          field('실패 사유', safe(message) || safe(error?.message));
+          break;
+        case 'expired':
+          line('확인 기한 지남(expired). 제공 화면에서 조치를 다시 준비하세요.');
+          field('확인 기한', confirmationExpiresAt);
+          break;
+        case 'error':
+          line('요청이 처리되지 않았습니다(error).');
+          field('오류 코드', safe(error?.code));
+          field('오류 메시지', safe(error?.message) || safe(message));
+          break;
+        case 'unknown':
+        default:
+          unknown();
+      }
+      if (['executing', 'pending', 'unknown', 'succeeded'].includes(status)) {
+        line('‘조치 화면 취소’는 이미 서버에 전달된 조치의 효과를 되돌리지 않습니다.');
+      }
+      return root;
+    },
   };
 }
