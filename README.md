@@ -226,3 +226,18 @@ npm.cmd run detect:test
 - 재실행 명령: npm run xdr:run -- exfiltration
 - 실습 결과: block 10건, alert 10건, record 10건.
 - 실습 경보 기반 검사이며 실제 운영 네트워크 차단을 의미하지 않는다.
+
+## 케셰브 · 21단계 학생 실행 안내
+
+케셰브는 본인 기기·세션과 업무 앱 접근 판정, 최근 접속·XDR 기록을 확인하는 로컬 보안 Agent입니다. AI 설명의 근거, 조치 접수와 실제 효과, OSV 조회 결과를 구분합니다.
+
+Windows 11과 PowerShell에서 앱 0.2.21, Node.js v24.19.0으로 시작을 확인했습니다. 실행 도구의 Node.js 지원 범위는 22~24입니다. 브라우저의 제공 UI가 로컬 앱 서버를 통해 접근 제어·XDR 및 AI 게이트웨이와 통신하고, 학생 코드는 전달받은 데이터를 표시합니다. 외부 연동 결과와 미확인 항목은 아래 문서에 구분했습니다.
+
+저장소 최상위에서 PowerShell을 열고 실행합니다. Node.js 버전이 다르면 먼저 실행 설명서의 환경 준비를 확인하세요.
+
+```powershell
+Set-Location -LiteralPath .\on-client
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start-alekov.ps1
+```
+
+[로컬 앱 열기](http://127.0.0.1:5189/) · [학생 실행 설명서와 Mermaid 시스템 구성도](on-client/docs/STUDENT_RUNBOOK.md)
