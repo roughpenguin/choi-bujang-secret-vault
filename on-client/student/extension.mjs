@@ -354,8 +354,106 @@ export function createStudentView() {
       return root;
     },
     renderVulnerabilities() { return '학생 구현 대기: 정확한 설치 버전·OSV 출처·조회 시각·부분 결과·조회 실패를 구분하세요.'; },
-    renderAiConnection() { return '학생 구현 대기: 모델 응답 점검과 실제 사건 설명을 구분하고 AI 오류·취소·수동 복구를 안내하세요.'; },
-    renderExplanation() { return '학생 구현 대기: 선택한 사건의 근거·규칙·현재 상태와 AI 설명을 연결하세요. 제안은 자동 실행하지 않습니다.'; },
+    renderAiConnection({ status, mode, data, error, checkedAt, explanationAccepted }) {
+      const root = document.createElement('div');
+      function safe(value, isCode) {
+        const fallback = isCode ? '오류 코드 확인 불가' : '오류 메시지 확인 불가';
+        if (typeof value !== 'string') return fallback;
+        const s = value.trim();
+        if (!s || /[\r\n\u0000-\u001f]|https?:\/\/|\bbearer\s+|(?:password|passwd|secret|token|authorization|api[_ -]?key|비밀번호|토큰|열쇠|인증키|API 키)["']?\s*[:=]|\bsk-[\w-]{8,}|\beyJ[\w-]+\.[\w-]+\.|[{}]|(?:Type|Syntax|Reference|Range)?Error:|stack trace|raw[_ ]?error/i.test(s)) return fallback;
+        if (isCode) return /^[A-Za-z][A-Za-z0-9_.-]{0,79}$|^[45]\d\d$/.test(s) ? s : fallback;
+        return s.length <= 300 && !/[A-Za-z0-9_+\/-]{36,}/.test(s) ? s : fallback;
+      }
+      function line(text) {
+        const p = document.createElement('p');
+        p.textContent = text;
+        root.appendChild(p);
+      }
+      if (status === 'idle') {
+        line('AI 연결 점검 전');
+      } else if (status === 'loading') {
+        line('AI 연결 점검 중');
+      } else if (status === 'ok') {
+        const auth = data?.audienceAuthorization;
+        if (data?.transportChecked !== true || (auth !== 'test' && auth !== 'verified')) {
+          line('AI 연결 점검 결과 확인 불가. 담당자에게 계정 연결과 앱 권한 확인을 요청하세요.');
+        } else {
+          line(auth === 'test' ? '시험 연결 점검(test)' : '앱 권한 확인 후 점검(verified)');
+          const count = data.modelCount;
+          line('모델 수: ' + (Number.isInteger(count) && count >= 0 ? count : '확인 불가'));
+          line('점검 시각: ' + (checkedAt || '확인 불가'));
+          if (count === 0) line('사용 가능한 모델이 없습니다. 담당자에게 모델 허용 설정 확인을 요청하세요.');
+        }
+        line('이번 점검은 모델 목록 응답만 확인합니다. 사건 설명은 아직 실행하지 않았습니다.');
+        line('사건 설명은 보안 기록에서 별도로 요청하고 결과를 확인하세요.');
+      } else if (status === 'error') {
+        const code = safe(error?.code, true);
+        const message = safe(error?.message, false);
+        line('AI 연결 점검 실패 · ' + code);
+        line(message);
+        if (/CANCEL|ABORT/i.test(code)) {
+          line('점검이 취소되었습니다. 이전 결과는 현재 점검 결과가 아닙니다.');
+        } else if (/TIME[_-]?OUT|TIMED[_-]?OUT|DEADLINE/i.test(code)) {
+          line('점검 시간 초과. 잠시 뒤 직접 다시 점검하세요.');
+        } else if (/NO_.*MODEL|MODEL.*(NONE|EMPTY|NOT_FOUND|NOT_ALLOWED|UNAVAILABLE|MISSING|DISABLED|NOT_CONFIGURED)/i.test(code)) {
+          line('사용 가능한 모델이 없습니다. 담당자에게 모델 허용 설정 확인을 요청하세요.');
+        } else if (/RATE|TOO_MANY|THROTTL|REQUEST_LIMIT|429/i.test(code)) {
+          line('요청 제한이 적용되었습니다. 잠시 뒤 직접 다시 점검하세요.');
+        } else if (/OUTSIDE|HOURS|SCHEDULE|TIME_WINDOW|TIME_RESTRICT|TIME_NOT_ALLOWED|NOT_IN_TIME|CLOSED/i.test(code)) {
+          line('현재 이용 시간이 아닙니다. 수업용 AI 이용 시간을 확인하세요.');
+        } else if (/QUOTA|BUDGET|USAGE|CREDIT|LIMIT|EXHAUST|CAP_REACHED/i.test(code)) {
+          line('반 사용량 또는 이용 한도에 도달했습니다. 담당자에게 사용량과 한도를 확인하세요.');
+        } else if (/AUDIENCE|PENDING|NOT_READY|UNVERIFIED|NOT_VERIFIED|NOT_CONFIGURED|NOT_CONNECTED|NOT_ENABLED|PROVISION|AUTHORIZATION_REQUIRED|APP_APPROVAL|PERMISSION_REQUIRED/i.test(code)) {
+          line('앱 권한 준비 중 또는 확인 불가. 담당자에게 계정 연결과 앱 권한 확인을 요청하세요.');
+        } else if (/FORBIDDEN|DENIED|RESTRICT|BLOCKED|NOT_ALLOWED|403/i.test(code)) {
+          line('접근 제한. 계정 연결을 다시 확인하고 담당자에게 앱 권한 확인을 요청하세요.');
+        } else if (/AUTH|LOGIN|SESSION|UNAUTHORIZED|EXPIRED|401/i.test(code)) {
+          line('인증 실패. 계정 연결을 다시 확인하고 문제가 지속되면 담당자에게 문의하세요.');
+        } else if (/NETWORK|NET_ERR|OFFLINE|FETCH|UNREACHABLE|CONNECT|GATEWAY|UNAVAILABLE/i.test(code)) {
+          line('네트워크 또는 연결 오류입니다. 잠시 뒤 직접 다시 점검하세요.');
+        } else {
+          line('실패 원인 확인 불가. 담당자에게 계정 연결과 앱 권한 확인을 요청하세요.');
+        }
+        line('자동으로 재시도하지 않습니다. 다시 점검하려면 ‘현재 API 연결 점검’ 버튼을 직접 누르세요.');
+      } else {
+        line('AI 연결 점검 상태 확인 불가');
+      }
+      return root;
+    },
+    renderExplanation({ event, explanation, checkedAt }) {
+      const root = document.createElement('div');
+      function safe(value, isCode) {
+        const fallback = isCode ? '오류 코드 확인 불가' : '오류 메시지 확인 불가';
+        if (typeof value !== 'string') return fallback;
+        const s = value.trim();
+        if (!s || /[\r\n\u0000-\u001f]|https?:\/\/|\bbearer\s+|(?:password|passwd|secret|token|authorization|api[_ -]?key|비밀번호|토큰|열쇠|인증키|API 키)["']?\s*[:=]|\bsk-[\w-]{8,}|\beyJ[\w-]+\.[\w-]+\.|[{}]|(?:Type|Syntax|Reference|Range)?Error:|stack trace|raw[_ ]?error/i.test(s)) return fallback;
+        if (isCode) return /^[A-Za-z][A-Za-z0-9_.-]{0,79}$|^[45]\d\d$/.test(s) ? s : fallback;
+        return s.length <= 300 && !/[A-Za-z0-9_+\/-]{36,}/.test(s) ? s : fallback;
+      }
+      function line(text) {
+        const p = document.createElement('p');
+        p.textContent = text;
+        root.appendChild(p);
+      }
+      if (explanation?.status === 'error') {
+        line('사건 설명 요청 실패 · ' + safe(explanation.error?.code, true));
+        line(safe(explanation.error?.message, false));
+        line('보안 기록은 그대로 유지됩니다.');
+      } else if (!event?.id) {
+        line('보안 기록에서 사건을 선택하세요.');
+      } else if (explanation?.status === 'loading') {
+        line('사건 설명 요청 중');
+      } else if (explanation?.status === 'ok' && typeof explanation.data?.summary === 'string') {
+        root.setAttribute('data-student-explanation-event', event.id);
+        line('사건 ID: ' + event.id);
+        line(explanation.data.summary);
+      } else if (explanation?.status === 'ok') {
+        line('사건 설명 확인 불가. 보안 기록은 그대로 유지됩니다.');
+      } else {
+        line('사건 설명 요청 전');
+      }
+      return root;
+    },
     renderAction() { return '학생 구현 대기: 현재 사건·조치·실제 대상·사람 확인·ACK와 원천 효과·unknown을 구분하세요.'; },
   };
 }
