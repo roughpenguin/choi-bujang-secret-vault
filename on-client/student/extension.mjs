@@ -353,7 +353,84 @@ export function createStudentView() {
       });
       return root;
     },
-    renderVulnerabilities() { return '학생 구현 대기: 정확한 설치 버전·OSV 출처·조회 시각·부분 결과·조회 실패를 구분하세요.'; },
+    renderVulnerabilities({ status, mode, data, error }) {
+      const root = document.createElement('div');
+      function add(parent, tag, text) {
+        const node = document.createElement(tag);
+        if (text !== undefined) node.textContent = text;
+        parent.appendChild(node);
+        return node;
+      }
+      function present(value) {
+        return (typeof value === 'string' && value.trim() !== '') || Number.isFinite(value);
+      }
+      function field(parent, label, value) {
+        if (present(value)) add(parent, 'p', label + ': ' + value);
+      }
+      function fail() {
+        const msg = typeof error?.message === 'string' ? error.message.trim() : '';
+        const sensitive = /[\r\n]|\bbearer\s+|(?:token|authorization|secret|password|api[_ -]?key|비밀번호|토큰|API 키)["']?\s*[:=]|\bsk-[\w-]{8,}|\beyJ[\w-]+\.[\w-]+\./i;
+        add(root, 'p', '조회 실패: ' + (msg && !sensitive.test(msg) ? msg : '설치 패키지 조회 결과를 확인할 수 없습니다.'));
+        add(root, 'p', '다시 시도하려면 제공 화면의 ‘설치 패키지 조회’를 직접 누르세요.');
+        return root;
+      }
+      if (status === 'idle') {
+        add(root, 'p', '설치 패키지 조회 전');
+        return root;
+      }
+      if (status === 'loading') {
+        add(root, 'p', '설치 패키지 조회 중');
+        return root;
+      }
+      if (status === 'error') return fail();
+      if (status !== 'ok' || !data || !Array.isArray(data.packages)) return fail();
+
+      const totals = {
+        complete: '모두 조회(complete)',
+        partial: '일부 조회 실패(partial)',
+        not_checked: '아직 조회 안 함(not_checked) · 승인된 공개 조회 대상이 없는 경우 등에는 조회하지 않습니다.',
+        not_configured: '조회 준비 미완료(not_configured) · 조회 대상 프로젝트 설정이 필요합니다.',
+        unverifiable: 'lock 파일 확인 불가(unverifiable) · package-lock.json을 확인할 수 없습니다.'
+      };
+      add(root, 'strong', Object.hasOwn(totals, data.status) ? totals[data.status] : '전체 조회 상태 확인 불가');
+      field(root, '잠금 파일 형식 lockfileVersion', data.lockfileVersion);
+      field(root, '잠금 파일 해시 lockfileHash', data.lockfileHash);
+      field(root, '전체 확인 시각 checkedAt', data.checkedAt);
+      if (!data.packages.length) return root;
+
+      const list = add(root, 'ul');
+      const exact = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+      for (const pkg of data.packages) {
+        const row = add(list, 'li');
+        if (present(pkg.name)) row.setAttribute('data-student-package-name', String(pkg.name));
+        field(row, '패키지', pkg.name);
+        if (typeof pkg.version === 'string' && exact.test(pkg.version)) {
+          row.setAttribute('data-student-package-version', pkg.version);
+          field(row, '설치 버전', pkg.version);
+        } else {
+          add(row, 'p', '정확한 설치 버전 확인 불가');
+        }
+        const findings = Array.isArray(pkg.vulnerabilities) ? pkg.vulnerabilities : [];
+        if (pkg.status === 'unverifiable') {
+          add(row, 'p', findings.length ? '일부 확인 · 전체 조회 확인 불가(unverifiable)' : '조회 확인 불가(unverifiable)');
+        } else if (pkg.status === 'known_vulnerabilities') {
+          add(row, 'p', '알려진 항목 있음(known_vulnerabilities)');
+        } else if (pkg.status === 'none_found' && !findings.length) {
+          add(row, 'p', 'OSV 조회 범위에서 알려진 항목 없음(none_found)');
+          add(row, 'p', '이 결과만으로 패키지나 앱 전체의 안전을 보장할 수 없습니다.');
+        } else {
+          add(row, 'p', '패키지 조회 상태 확인 불가');
+        }
+        field(row, '출처 source', pkg.source);
+        field(row, '패키지 확인 시각 checkedAt', pkg.checkedAt);
+        for (const item of findings) {
+          const finding = add(row, 'div');
+          field(finding, '취약점 ID', item.id);
+          field(finding, '수정 시각 modified', item.modified);
+        }
+      }
+      return root;
+    },
     renderAiConnection({ status, mode, data, error, checkedAt, explanationAccepted }) {
       const root = document.createElement('div');
       function safe(value, isCode) {
